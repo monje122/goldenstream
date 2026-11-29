@@ -246,7 +246,7 @@ function openRenewProfileModal(accKey, perfilNum) {
     attachDatePicker(renewInput);
   }
   document.getElementById('renew-sale-price').value = pricing.price.toFixed(2);
-  document.getElementById('renew-investment').value = '0.00';
+  document.getElementById('renew-investment').value = pricing.inv.toFixed(2);
   document.getElementById('renew-log-sale').checked = true;
 
   updateRenewProfitPreview();
@@ -2297,7 +2297,7 @@ function recalculateRenewDate() {
   const pricing = getCatalogPriceAndInvestment(acc.plataforma, days, acc);
   if (state.selectedProfileNum) {
     document.getElementById('renew-sale-price').value = pricing.price.toFixed(2);
-    document.getElementById('renew-investment').value = '0.00';
+    document.getElementById('renew-investment').value = pricing.inv.toFixed(2);
   } else {
     document.getElementById('renew-sale-price').value = '0.00';
     document.getElementById('renew-investment').value = pricing.inv.toFixed(2);
@@ -2770,20 +2770,13 @@ function manualSaveCatalog() {
       state.catalogCosts[catId].inv = parseFloat(input.value) || 0;
     }
   });
-  document.querySelectorAll('.catalog-qty-input').forEach(input => {
-    const catId = input.dataset.catId;
-    if (catId) {
-      if (!state.catalogCosts[catId]) state.catalogCosts[catId] = {};
-      state.catalogCosts[catId].qty = parseInt(input.value, 10) || 0;
-    }
-  });
   
   saveCatalog();
   saveCatalogCosts();
   renderCatalogProfits();
   populatePlatformDropdowns();
   
-  showToast('¡Tarifario, costos y ganancias guardados exitosamente!', 'success');
+  showToast('¡Tarifario, costos y ganancias reales guardados exitosamente!', 'success');
 }
 
 // Abrir modal para nuevo servicio
@@ -2792,14 +2785,12 @@ function openAddServiceModal() {
   const descInput = document.getElementById('serv-desc-input');
   const priceInput = document.getElementById('serv-price-input');
   const invInput = document.getElementById('serv-inv-input');
-  const qtyInput = document.getElementById('serv-qty-input');
   const colorSelect = document.getElementById('serv-color-select');
   
   if (nameInput) nameInput.value = '';
   if (descInput) descInput.value = '';
   if (priceInput) priceInput.value = '4.00';
   if (invInput) invInput.value = '1.50';
-  if (qtyInput) qtyInput.value = '10';
   if (colorSelect) colorSelect.value = 'indigo';
   
   recalcNewServicePreview();
@@ -2813,15 +2804,12 @@ function openAddServiceModal() {
 function recalcNewServicePreview() {
   const price = parseFloat(document.getElementById('serv-price-input')?.value) || 0;
   const inv = parseFloat(document.getElementById('serv-inv-input')?.value) || 0;
-  const qty = parseInt(document.getElementById('serv-qty-input')?.value, 10) || 0;
   
   const profit = price - inv;
   const margin = price > 0 ? ((profit / price) * 100) : 0;
-  const month = profit * qty;
   
   const elProfit = document.getElementById('serv-profit-preview');
   const elMargin = document.getElementById('serv-margin-preview');
-  const elMonth = document.getElementById('serv-month-preview');
   
   if (elProfit) {
     elProfit.textContent = `${profit >= 0 ? '+' : ''}$${profit.toFixed(2)}`;
@@ -2830,9 +2818,6 @@ function recalcNewServicePreview() {
   if (elMargin) {
     elMargin.textContent = `${margin.toFixed(1)}%`;
     elMargin.className = `text-sm font-bold font-mono ${margin >= 50 ? 'text-emerald-400' : margin > 0 ? 'text-amber-400' : 'text-red-400'}`;
-  }
-  if (elMonth) {
-    elMonth.textContent = `$${month.toFixed(2)}`;
   }
 }
 
@@ -2843,7 +2828,6 @@ function saveNewServiceForm(e) {
   const desc = document.getElementById('serv-desc-input').value.trim() || 'Servicio de streaming';
   const price = parseFloat(document.getElementById('serv-price-input').value) || 0;
   const inv = parseFloat(document.getElementById('serv-inv-input').value) || 0;
-  const qty = parseInt(document.getElementById('serv-qty-input').value, 10) || 0;
   const colorChoice = document.getElementById('serv-color-select').value;
   
   if (!name) {
@@ -2870,7 +2854,6 @@ function saveNewServiceForm(e) {
     desc: desc,
     defaultPrice: price,
     defaultInv: inv,
-    defaultQty: qty,
     color: style.color,
     badge: style.badge,
     icon: style.icon,
@@ -2885,8 +2868,7 @@ function saveNewServiceForm(e) {
   if (!state.catalogCosts) state.catalogCosts = {};
   state.catalogCosts[newId] = {
     price: price,
-    inv: inv,
-    qty: qty
+    inv: inv
   };
   
   saveCatalog();
@@ -2970,9 +2952,48 @@ function renderCatalogProfits() {
   const container = document.getElementById('catalog-profits-table-body');
   if (!container) return;
   
-  let totalGananciaMensual = 0;
-  let totalIngresosMensuales = 0;
-  let totalInversionMensual = 0;
+  // Conteo de pantallas y cuentas reales ocupadas/vendidas en inventario
+  const realCountsByCatId = {};
+  let totalPantallasActivas = 0;
+
+  state.accounts.forEach(acc => {
+    ensureAccountProfileSlots(acc);
+    const isPersonalOrFull = acc.tipo === 'CUENTA' || acc.plataforma.includes('Personal') || (acc.id && acc.id.startsWith('NPERS')) || (acc.id && acc.id.startsWith('CNET'));
+
+    if (isPersonalOrFull) {
+      const p = acc.perfiles?.[0];
+      const isAssigned = (p && (p.cliente || p.raw)) || acc.dueno;
+      if (isAssigned) {
+        const item = getCatalogItemForPlatform(acc.plataforma, 30, acc);
+        if (item) {
+          realCountsByCatId[item.id] = (realCountsByCatId[item.id] || 0) + 1;
+          totalPantallasActivas++;
+        }
+      }
+    } else {
+      if (acc.perfiles && acc.perfiles.length > 0) {
+        acc.perfiles.forEach(p => {
+          if (p.cliente || p.raw) {
+            const item = getCatalogItemForPlatform(acc.plataforma, 30, acc);
+            if (item) {
+              realCountsByCatId[item.id] = (realCountsByCatId[item.id] || 0) + 1;
+              totalPantallasActivas++;
+            }
+          }
+        });
+      } else if (acc.dueno) {
+        const item = getCatalogItemForPlatform(acc.plataforma, 30, acc);
+        if (item) {
+          realCountsByCatId[item.id] = (realCountsByCatId[item.id] || 0) + 1;
+          totalPantallasActivas++;
+        }
+      }
+    }
+  });
+
+  let totalGananciaReal = 0;
+  let totalFacturacionReal = 0;
+  let totalInversionReal = 0;
   let sumaMargenes = 0;
   let bestItem = null;
   let maxProfit = -1;
@@ -2985,18 +3006,21 @@ function renderCatalogProfits() {
   });
   
   container.innerHTML = filteredItems.map(item => {
-    const costData = state.catalogCosts[item.id] || { price: item.defaultPrice, inv: item.defaultInv, qty: item.defaultQty };
+    const costData = state.catalogCosts[item.id] || { price: item.defaultPrice, inv: item.defaultInv };
     const salePrice = costData.price !== undefined ? costData.price : item.defaultPrice;
     const invCost = costData.inv !== undefined ? costData.inv : item.defaultInv;
-    const estQty = costData.qty !== undefined ? costData.qty : item.defaultQty;
+    const realQty = realCountsByCatId[item.id] || 0;
     
     const profitPerUnit = salePrice - invCost;
     const marginPercent = salePrice > 0 ? ((profitPerUnit / salePrice) * 100) : 0;
-    const monthlyProfit = profitPerUnit * estQty;
     
-    totalGananciaMensual += monthlyProfit;
-    totalIngresosMensuales += (salePrice * estQty);
-    totalInversionMensual += (invCost * estQty);
+    const itemRealRevenue = salePrice * realQty;
+    const itemRealInvestment = invCost * realQty;
+    const itemRealProfit = profitPerUnit * realQty;
+    
+    totalGananciaReal += itemRealProfit;
+    totalFacturacionReal += itemRealRevenue;
+    totalInversionReal += itemRealInvestment;
     sumaMargenes += marginPercent;
     
     if (profitPerUnit > maxProfit) {
@@ -3067,32 +3091,28 @@ function renderCatalogProfits() {
         </td>
 
         <!-- Margen de Rendimiento % -->
-        <td class="py-3 px-4 font-mono font-bold">
+        <td class="py-3 px-4 font-mono font-bold text-center">
           <span class="${marginPercent >= 50 ? 'text-emerald-400' : marginPercent > 0 ? 'text-amber-400' : 'text-red-400'}">
             ${marginPercent.toFixed(1)}%
           </span>
         </td>
 
-        <!-- Ventas Estimadas al Mes -->
-        <td class="py-3 px-4 font-mono">
-          <div class="flex items-center gap-1">
-            <input 
-              type="number" 
-              step="1" 
-              min="0"
-              data-cat-id="${item.id}"
-              value="${estQty}"
-              onchange="updateCatalogQty('${item.id}', this.value)"
-              class="catalog-qty-input w-16 bg-slate-950 border border-slate-800 focus:border-indigo-500 rounded-lg px-2 py-1 text-xs font-mono text-slate-200 outline-none text-center"
-              title="Ventas mensuales estimadas de este servicio"
-            />
-            <span class="text-[10px] text-slate-500">al mes</span>
-          </div>
+        <!-- Pantallas / Clientes Reales -->
+        <td class="py-3 px-4 font-mono text-center">
+          <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg font-bold text-xs ${realQty > 0 ? 'bg-cyan-500/15 text-cyan-300 border border-cyan-500/30' : 'bg-slate-800 text-slate-500'}">
+            <i data-lucide="${realQty > 0 ? 'users' : 'user-x'}" class="w-3.5 h-3.5"></i>
+            <span>${realQty} ${realQty === 1 ? 'activa' : 'activas'}</span>
+          </span>
         </td>
 
-        <!-- Ganancia Total Mensual Proyectada -->
-        <td class="py-3 px-4 font-mono font-bold text-indigo-400 text-right">
-          $${monthlyProfit.toFixed(2)}
+        <!-- Facturación Real ($) -->
+        <td class="py-3 px-4 font-mono font-bold text-blue-400 text-right">
+          $${itemRealRevenue.toFixed(2)}
+        </td>
+
+        <!-- Ganancia Neta Real ($) -->
+        <td class="py-3 px-4 font-mono font-bold ${itemRealProfit >= 0 ? 'text-emerald-400' : 'text-red-400'} text-right">
+          ${itemRealProfit >= 0 ? '+' : ''}$${itemRealProfit.toFixed(2)}
         </td>
 
         <!-- Accion (Eliminar) -->
@@ -3112,15 +3132,13 @@ function renderCatalogProfits() {
   const elAvgMargin = document.getElementById('cat-kpi-avg-margin');
   const elBestProd = document.getElementById('cat-kpi-best-prod');
   
-  if (elTotGanMes) elTotGanMes.textContent = `$ ${totalGananciaMensual.toFixed(2)}`;
-  if (elTotIngMes) elTotIngMes.textContent = `$ ${totalIngresosMensuales.toFixed(2)}`;
-  if (elTotInvMes) elTotInvMes.textContent = `$ ${totalInversionMensual.toFixed(2)}`;
+  if (elTotGanMes) elTotGanMes.textContent = `$ ${totalGananciaReal.toFixed(2)}`;
+  if (elTotIngMes) elTotIngMes.textContent = `$ ${totalFacturacionReal.toFixed(2)}`;
+  if (elTotInvMes) elTotInvMes.textContent = `$ ${totalInversionReal.toFixed(2)}`;
   if (elAvgMargin) {
-    const totalCount = allItems.length;
-    const avg = totalCount > 0 ? (sumaMargenes / totalCount).toFixed(1) : '0';
-    elAvgMargin.textContent = `${avg}% Promedio`;
+    elAvgMargin.textContent = `${totalPantallasActivas} activas`;
   }
-  if (elBestProd) elBestProd.textContent = bestItem ? `${bestItem} (+$${maxProfit.toFixed(2)})` : 'N/A';
+  if (elBestProd) elBestProd.textContent = bestItem ? `Mayor margen: ${bestItem} (+$${maxProfit.toFixed(2)})` : 'N/A';
   
   lucide.createIcons();
 }
