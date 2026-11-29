@@ -185,8 +185,11 @@ function getAccountMatchesStatus(acc, statusFilter) {
       return d.status === statusFilter;
     });
   }
-  const d = getDaysUntil(acc.fechaCorte);
-  return d.status === statusFilter;
+  if (acc.dueno && acc.dueno.trim() !== '') {
+    const d = getDaysUntil(acc.perfiles?.[0]?.fechaCorte || acc.fechaCorte);
+    return d.status === statusFilter;
+  }
+  return false;
 }
 
 // Alternar entre Vista por Cuentas y Vista por Pantallas/Clientes
@@ -761,13 +764,18 @@ function getStats() {
     const isFull = acc.tipo === 'CUENTA' || platConf.isPersonal || (acc.dueno && (!acc.perfiles || acc.perfiles.filter(p => p.cliente || p.raw).length === 0));
 
     if (isFull) {
-      totalPerfilesOcupados++;
-      const info = getDaysUntil(acc.fechaCorte);
-      if (info.status === 'vencidos') vencidos++;
-      else if (info.status === 'hoy') hoy++;
-      else if (info.status === 'urgente') urgente++;
-      else if (info.status === 'pronto') pronto++;
-      else if (info.status === 'activos') activos++;
+      const p = acc.perfiles?.[0];
+      const hasClient = Boolean((p && (p.cliente || p.raw)) || acc.dueno);
+      if (hasClient) {
+        totalPerfilesOcupados++;
+        const clientDate = (p && p.fechaCorte) ? p.fechaCorte : acc.fechaCorte;
+        const info = getDaysUntil(clientDate);
+        if (info.status === 'vencidos') vencidos++;
+        else if (info.status === 'hoy') hoy++;
+        else if (info.status === 'urgente') urgente++;
+        else if (info.status === 'pronto') pronto++;
+        else if (info.status === 'activos') activos++;
+      }
     } else {
       const activeProfiles = (acc.perfiles || []).filter(p => (p.cliente && p.cliente.trim() !== '') || (p.raw && p.raw.trim() !== ''));
       activeProfiles.forEach(p => {
@@ -901,30 +909,33 @@ function renderAccounts() {
 
       if (isFull) {
         const p = acc.perfiles?.[0];
-        const clientName = (p && p.cliente) ? p.cliente : (acc.dueno || 'Cuenta Completa');
-        const clientPhone = (p && p.telefono) ? p.telefono : (acc.dueno?.includes('-') ? acc.dueno.split('-')[1]?.trim() : '');
-        const cDate = (p && p.fechaCorte) ? p.fechaCorte : (acc.fechaCorte || 'Sin fecha');
-        const dateInfo = getDaysUntil(cDate);
-        allSubscriptions.push({
-          acc,
-          accKey,
-          isFullAccount: true,
-          perfilNum: 1,
-          perfilLabel: platConf.isPersonal ? 'Perfil Personal' : 'Cuenta Completa',
-          cliente: clientName,
-          telefono: clientPhone,
-          pin: p?.pin || '',
-          plataforma: normPlat,
-          platConf,
-          correo: acc.correo,
-          clave: acc.clave,
-          claveCorreo: acc.claveCorreo,
-          fechaEntrega: p?.fechaEntrega || acc.fechaEntrega || '—',
-          dias: p?.dias || acc.dias || 30,
-          fechaCorte: cDate,
-          dateInfo,
-          standardPrice: getDefaultPrice(normPlat, acc.dias || 30)
-        });
+        const hasClient = Boolean((p && (p.cliente || p.raw)) || (acc.dueno && acc.dueno.trim() !== ''));
+        if (hasClient) {
+          const clientName = (p && p.cliente) ? p.cliente : (acc.dueno || 'Cuenta Completa');
+          const clientPhone = (p && p.telefono) ? p.telefono : (acc.dueno?.includes('-') ? acc.dueno.split('-')[1]?.trim() : '');
+          const cDate = (p && p.fechaCorte) ? p.fechaCorte : (acc.fechaCorte || 'Sin fecha');
+          const dateInfo = getDaysUntil(cDate);
+          allSubscriptions.push({
+            acc,
+            accKey,
+            isFullAccount: true,
+            perfilNum: 1,
+            perfilLabel: platConf.isPersonal ? 'Perfil Personal' : 'Cuenta Completa',
+            cliente: clientName,
+            telefono: clientPhone,
+            pin: p?.pin || '',
+            plataforma: normPlat,
+            platConf,
+            correo: acc.correo,
+            clave: acc.clave,
+            claveCorreo: acc.claveCorreo,
+            fechaEntrega: p?.fechaEntrega || acc.fechaEntrega || '—',
+            dias: p?.dias || acc.dias || 30,
+            fechaCorte: cDate,
+            dateInfo,
+            standardPrice: getDefaultPrice(normPlat, acc.dias || 30)
+          });
+        }
       } else {
         (acc.perfiles || []).forEach(p => {
           const hasClient = Boolean((p.cliente && p.cliente.trim() !== '') || (p.raw && p.raw.trim() !== ''));
@@ -2200,16 +2211,16 @@ function updateWhatsAppMessageText(type) {
   let msg = '';
   switch(type) {
     case 'aviso':
-      msg = `Hola *${name}*, un saludo cordial de *GoldenPro* 🍿📺\n\nTe recordamos que tu pantalla de *${acc.plataforma}*  vencerá el día *${corte}*.\n\n💰 *Costo de renovación:* ¿Deseas renovar tu servicio ? Quedamos a tu orden para procesar tu pago. ¡Muchas gracias! 🙏`;
+      msg = `Hola *${name}*, un saludo cordial de *GoldenPro* 🍿📺\n\nTe recordamos que tu pantalla de *${acc.plataforma}* (${perfilLabel}) vencerá el día *${corte}*.\n\n💰 *Costo de renovación:* $${price.toFixed(2)}\n\n¿Deseas renovar tu servicio para continuar activo y sin interrupciones? Quedamos a tu orden para procesar tu pago. ¡Muchas gracias! 🙏`;
       break;
     case 'hoy':
-      msg = `Hola *${name}*, buen día de parte de *GoldenPro* ⏰⚡\n\nTe informamos que tu suscripción de *${acc.plataforma}* (${perfilLabel}) vence *HOY ${corte}*.\n\n💰 *Monto de renovación:* Por favor indícanos si realizas la renovación para mantener tu perfil activo. ¡Feliz día! ✨`;
+      msg = `Hola *${name}*, buen día de parte de *GoldenPro* ⏰⚡\n\nTe informamos que tu suscripción de *${acc.plataforma}* (${perfilLabel}) vence *HOY ${corte}*.\n\n💰 *Monto de renovación:* $${price.toFixed(2)}\n\nPor favor indícanos si realizas la renovación para mantener tu perfil activo y asegurar tu programación. ¡Feliz día! ✨`;
       break;
     case 'vencido':
-      msg = `Hola *${name}*, te saludamos de *GoldenPro* ⚠️\n\nTe notificamos que tu pantalla de *${acc.plataforma}* (${perfilLabel}) ha *VENCIDO*.\n\nSi deseas reactivarla de inmediato por , contáctanos para enviarte los datos de pago y renovar tu mes. ¡Saludos! 🙌`;
+      msg = `Hola *${name}*, te saludamos de *GoldenPro* ⚠️\n\nTe notificamos que tu pantalla de *${acc.plataforma}* (${perfilLabel}) ha *VENCIDO*.\n\nSi deseas reactivarla de inmediato por *$${price.toFixed(2)}*, contáctanos para enviarte los datos de pago y renovar tu mes. ¡Saludos! 🙌`;
       break;
     case 'datos':
-      msg = `Hola *${name}*, ¡aquí tienes los datos de tu cuenta de *${acc.plataforma}*! 🎬✨\n\n📧 *Correo:* ${acc.correo}\n🔑 *Clave:* ${acc.clave}\n👤 *Perfil asignado:* ${perfilLabel}\n📅 *Vence el:* ${corte}\n💰 *Tarifa mensual:* ⚠️ *Reglas:* No modificar contraseña ni perfiles ajenos.\n¡Disfruta tu entretenimiento con GoldenPro! 🍿`;
+      msg = `Hola *${name}*, ¡aquí tienes los datos de tu cuenta de *${acc.plataforma}*! 🎬✨\n\n📧 *Correo:* ${acc.correo}\n🔑 *Clave:* ${acc.clave}\n👤 *Perfil asignado:* ${perfilLabel}\n📅 *Vence el:* ${corte}\n💰 *Tarifa mensual:* $${price.toFixed(2)}\n\n⚠️ *Reglas:* No modificar contraseña ni perfiles ajenos.\n¡Disfruta tu entretenimiento con GoldenPro! 🍿`;
       break;
     default:
       msg = `Hola *${name}*, te escribimos de GoldenPro respecto a tu cuenta de ${acc.plataforma}. Tarifa: $${price.toFixed(2)}`;
