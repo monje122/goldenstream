@@ -2200,16 +2200,16 @@ function updateWhatsAppMessageText(type) {
   let msg = '';
   switch(type) {
     case 'aviso':
-      msg = `Hola *${name}*, un saludo cordial de *GoldenPro* 🍿📺\n\nTe recordamos que tu pantalla de *${acc.plataforma}* (${perfilLabel}) vencerá el día *${corte}*.\n\n💰 *Costo de renovación:* $${price.toFixed(2)}\n\n¿Deseas renovar tu servicio para continuar activo y sin interrupciones? Quedamos a tu orden para procesar tu pago. ¡Muchas gracias! 🙏`;
+      msg = `Hola *${name}*, un saludo cordial de *GoldenPro* 🍿📺\n\nTe recordamos que tu pantalla de *${acc.plataforma}*  vencerá el día *${corte}*.\n\n💰 *Costo de renovación:* ¿Deseas renovar tu servicio ? Quedamos a tu orden para procesar tu pago. ¡Muchas gracias! 🙏`;
       break;
     case 'hoy':
-      msg = `Hola *${name}*, buen día de parte de *GoldenPro* ⏰⚡\n\nTe informamos que tu suscripción de *${acc.plataforma}* (${perfilLabel}) vence *HOY ${corte}*.\n\n💰 *Monto de renovación:* $${price.toFixed(2)}\n\nPor favor indícanos si realizas la renovación para mantener tu perfil activo y asegurar tu programación. ¡Feliz día! ✨`;
+      msg = `Hola *${name}*, buen día de parte de *GoldenPro* ⏰⚡\n\nTe informamos que tu suscripción de *${acc.plataforma}* (${perfilLabel}) vence *HOY ${corte}*.\n\n💰 *Monto de renovación:* Por favor indícanos si realizas la renovación para mantener tu perfil activo. ¡Feliz día! ✨`;
       break;
     case 'vencido':
-      msg = `Hola *${name}*, te saludamos de *GoldenPro* ⚠️\n\nTe notificamos que tu pantalla de *${acc.plataforma}* (${perfilLabel}) ha *VENCIDO*.\n\nSi deseas reactivarla de inmediato por *$${price.toFixed(2)}*, contáctanos para enviarte los datos de pago y renovar tu mes. ¡Saludos! 🙌`;
+      msg = `Hola *${name}*, te saludamos de *GoldenPro* ⚠️\n\nTe notificamos que tu pantalla de *${acc.plataforma}* (${perfilLabel}) ha *VENCIDO*.\n\nSi deseas reactivarla de inmediato por , contáctanos para enviarte los datos de pago y renovar tu mes. ¡Saludos! 🙌`;
       break;
     case 'datos':
-      msg = `Hola *${name}*, ¡aquí tienes los datos de tu cuenta de *${acc.plataforma}*! 🎬✨\n\n📧 *Correo:* ${acc.correo}\n🔑 *Clave:* ${acc.clave}\n👤 *Perfil asignado:* ${perfilLabel}\n📅 *Vence el:* ${corte}\n💰 *Tarifa mensual:* $${price.toFixed(2)}\n\n⚠️ *Reglas:* No modificar contraseña ni perfiles ajenos.\n¡Disfruta tu entretenimiento con GoldenPro! 🍿`;
+      msg = `Hola *${name}*, ¡aquí tienes los datos de tu cuenta de *${acc.plataforma}*! 🎬✨\n\n📧 *Correo:* ${acc.correo}\n🔑 *Clave:* ${acc.clave}\n👤 *Perfil asignado:* ${perfilLabel}\n📅 *Vence el:* ${corte}\n💰 *Tarifa mensual:* ⚠️ *Reglas:* No modificar contraseña ni perfiles ajenos.\n¡Disfruta tu entretenimiento con GoldenPro! 🍿`;
       break;
     default:
       msg = `Hola *${name}*, te escribimos de GoldenPro respecto a tu cuenta de ${acc.plataforma}. Tarifa: $${price.toFixed(2)}`;
