@@ -98,6 +98,27 @@ function getAccountCapacity(acc) {
 function ensureAccountProfileSlots(acc) {
   const cap = getAccountCapacity(acc);
   if (!acc.perfiles) acc.perfiles = [];
+
+  // Si la cuenta tiene cliente en acc.dueno y el perfil #1 no tiene cliente asignado, sincronizarlo
+  if (acc.dueno && acc.dueno.trim() !== '') {
+    let p1 = acc.perfiles.find(p => p.num === 1);
+    if (!p1) {
+      p1 = { num: 1, cliente: '', telefono: '', pin: '', raw: '', fechaEntrega: '', fechaCorte: '', dias: 30 };
+      acc.perfiles.push(p1);
+    }
+    if (!p1.cliente && !p1.raw) {
+      const parts = acc.dueno.split('-');
+      p1.cliente = parts[0]?.trim() || acc.dueno.trim();
+      p1.telefono = parts[1]?.trim() || '';
+      p1.raw = acc.dueno.trim();
+      if (!p1.fechaEntrega) p1.fechaEntrega = acc.fechaEntrega || formatDMY(new Date());
+      if (!p1.fechaCorte) {
+        const bDate = parseDMY(p1.fechaEntrega) || new Date();
+        p1.fechaCorte = formatDMY(addDaysToDate(bDate, acc.dias || 30));
+      }
+    }
+  }
+
   for (let i = 1; i <= cap; i++) {
     let existing = acc.perfiles.find(p => p.num === i);
     if (!existing) {
@@ -210,7 +231,12 @@ function openRenewProfileModal(accKey, perfilNum) {
 
   const pricing = getCatalogPriceAndInvestment(acc.plataforma, 30, acc);
 
-  document.getElementById('renew-acc-id').textContent = `${acc.plataforma} (${acc.id}) - Perfil #${perfilNum}: ${p.cliente || 'Cliente'}`;
+  const isPersonal = acc.plataforma.includes('Personal') || (acc.tipo === 'CUENTA');
+  const label = isPersonal 
+    ? (acc.plataforma.includes('Personal') ? 'Perfil Personal' : 'Cuenta Completa')
+    : `Perfil #${perfilNum}`;
+
+  document.getElementById('renew-acc-id').textContent = `${acc.plataforma} (${acc.id}) - ${label}: ${p.cliente || 'Cliente'}`;
   document.getElementById('renew-current-corte').textContent = formatDisplayDate(p.fechaCorte || acc.fechaCorte);
   document.getElementById('renew-days').value = '30';
   const formattedNewCorte = formatDisplayDate(newCorte);
@@ -874,26 +900,27 @@ function renderAccounts() {
       const isFull = acc.tipo === 'CUENTA' || platConf.isPersonal || (acc.dueno && (!acc.perfiles || acc.perfiles.filter(p => p.cliente || p.raw).length === 0));
 
       if (isFull) {
-        const clientName = acc.dueno || (acc.perfiles?.[0]?.cliente) || 'Cuenta Completa';
-        const clientPhone = acc.perfiles?.[0]?.telefono || '';
-        const cDate = acc.fechaCorte || 'Sin fecha';
+        const p = acc.perfiles?.[0];
+        const clientName = (p && p.cliente) ? p.cliente : (acc.dueno || 'Cuenta Completa');
+        const clientPhone = (p && p.telefono) ? p.telefono : (acc.dueno?.includes('-') ? acc.dueno.split('-')[1]?.trim() : '');
+        const cDate = (p && p.fechaCorte) ? p.fechaCorte : (acc.fechaCorte || 'Sin fecha');
         const dateInfo = getDaysUntil(cDate);
         allSubscriptions.push({
           acc,
           accKey,
           isFullAccount: true,
-          perfilNum: 'dueno',
+          perfilNum: 1,
           perfilLabel: platConf.isPersonal ? 'Perfil Personal' : 'Cuenta Completa',
           cliente: clientName,
           telefono: clientPhone,
-          pin: '',
+          pin: p?.pin || '',
           plataforma: normPlat,
           platConf,
           correo: acc.correo,
           clave: acc.clave,
           claveCorreo: acc.claveCorreo,
-          fechaEntrega: acc.fechaEntrega || '—',
-          dias: acc.dias || 30,
+          fechaEntrega: p?.fechaEntrega || acc.fechaEntrega || '—',
+          dias: p?.dias || acc.dias || 30,
           fechaCorte: cDate,
           dateInfo,
           standardPrice: getDefaultPrice(normPlat, acc.dias || 30)
@@ -1158,28 +1185,66 @@ function renderAccounts() {
     let perfilesHtml = '';
     
     if (acc.tipo === 'CUENTA' || platConf.isPersonal || (acc.dueno && perfiles.length === 0)) {
-      perfilesHtml = `
-        <div class="flex items-center justify-between p-2.5 rounded-xl bg-slate-800/60 border border-slate-700/50 text-xs">
-          <div class="flex items-center gap-2">
-            <span class="w-6 h-6 rounded-full bg-indigo-600/30 text-indigo-400 flex items-center justify-center font-bold text-[10px]">
-              ${platConf.isPersonal ? 'P' : 'C'}
-            </span>
-            <div>
-              <p class="font-semibold text-slate-200">
-                ${platConf.isPersonal ? 'Perfil Personal:' : 'Cuenta Completa:'} ${acc.dueno || (perfiles[0]?.cliente) || 'Sin Asignar'}
-              </p>
-              <p class="text-[10px] text-slate-400">
-                Tarifa: <strong class="text-emerald-400">$${standardPrice.toFixed(2)}</strong> | Entrega: ${formatDisplayDate(acc.fechaEntrega)}
-              </p>
+      const p = perfiles[0] || { num: 1, cliente: '', telefono: '', raw: '', fechaCorte: '', fechaEntrega: '' };
+      const hasClient = Boolean((p.cliente && p.cliente.trim() !== '') || (p.raw && p.raw.trim() !== '') || (acc.dueno && acc.dueno.trim() !== ''));
+      const clientName = p.cliente || acc.dueno || p.raw || 'Sin Asignar';
+      const clientPhone = p.telefono || (acc.dueno?.includes('-') ? acc.dueno.split('-')[1]?.trim() : '') || '';
+      const clientCorte = p.fechaCorte || (hasClient ? formatDisplayDate(addDaysToDate(parseDMY(acc.fechaEntrega) || new Date(), acc.dias || 30)) : 'Sin fecha');
+      const clientDateInfo = getDaysUntil(clientCorte);
+
+      if (hasClient) {
+        perfilesHtml = `
+          <div class="p-2.5 rounded-xl bg-slate-800/80 border border-slate-700/60 flex flex-col gap-1.5 transition">
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-2 overflow-hidden min-w-0">
+                <span class="w-6 h-6 rounded-md bg-indigo-600/30 text-indigo-300 font-bold flex items-center justify-center text-[10px] shrink-0">
+                  ${platConf.isPersonal ? 'P' : 'C'}
+                </span>
+                <div class="truncate">
+                  <span class="text-[10px] text-indigo-400 font-bold uppercase mr-1">${platConf.isPersonal ? 'Perfil Personal:' : 'Cuenta Completa:'}</span>
+                  <span class="font-bold text-slate-200 text-xs">${escapeHtml(clientName)}</span>
+                  ${clientPhone ? `<span class="text-[10px] text-slate-400 font-mono ml-1.5">(${escapeHtml(clientPhone)})</span>` : ''}
+                </div>
+              </div>
+              <div class="flex items-center gap-1 shrink-0">
+                <button onclick="openWhatsAppModal('${accKey}', 1)" class="p-1.5 bg-emerald-600/20 text-emerald-400 hover:bg-emerald-600 hover:text-white rounded-lg transition" title="Enviar WhatsApp a este cliente">
+                  <i data-lucide="message-circle" class="w-3.5 h-3.5"></i>
+                </button>
+                <button onclick="openRenewProfileModal('${accKey}', 1)" class="px-2.5 py-1 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white rounded-lg text-[10px] font-bold shadow-sm transition flex items-center gap-1 active:scale-95" title="Renovar cliente ($${standardPrice.toFixed(2)})">
+                  <i data-lucide="refresh-cw" class="w-3 h-3"></i>
+                  <span>Renovar ($${standardPrice.toFixed(2)})</span>
+                </button>
+                <button onclick="freeProfile('${accKey}', 1)" class="p-1.5 bg-slate-700 hover:bg-rose-900/50 text-slate-400 hover:text-rose-300 rounded-lg transition" title="Liberar cliente de esta cuenta">
+                  <i data-lucide="user-minus" class="w-3.5 h-3.5"></i>
+                </button>
+              </div>
+            </div>
+            <div class="flex items-center justify-between text-[11px] pt-1 border-t border-slate-700/40">
+              <div class="flex items-center gap-1 text-slate-400 font-mono text-[10px]">
+                <i data-lucide="calendar" class="w-3 h-3 text-slate-500"></i>
+                <span>Vence Cliente: <strong class="text-slate-200">${escapeHtml(formatDisplayDate(clientCorte))}</strong></span>
+              </div>
+              <span class="px-2 py-0.5 rounded-md text-[10px] font-bold ${clientDateInfo.badgeClass}">
+                ${clientDateInfo.label}
+              </span>
             </div>
           </div>
-          ${(acc.dueno || perfiles[0]?.cliente) ? `
-            <button onclick="openWhatsAppModal('${accKey}', 'dueno')" class="p-1.5 bg-emerald-600/20 text-emerald-400 hover:bg-emerald-600 hover:text-white rounded-lg transition" title="Enviar WhatsApp de cobro">
-              <i data-lucide="message-circle" class="w-4 h-4"></i>
+        `;
+      } else {
+        perfilesHtml = `
+          <div class="flex items-center justify-between p-2.5 rounded-xl bg-slate-900/40 border border-dashed border-slate-800 text-slate-500 text-xs">
+            <div class="flex items-center gap-2">
+              <span class="w-6 h-6 rounded-md bg-slate-800 text-slate-500 flex items-center justify-center text-[10px] font-bold">
+                ${platConf.isPersonal ? 'P' : 'C'}
+              </span>
+              <span class="italic text-[11px]">${platConf.isPersonal ? 'Perfil Personal Disponible' : 'Cuenta Completa Disponible'}</span>
+            </div>
+            <button onclick="openAssignProfileModal('${accKey}', 1)" class="px-2.5 py-1 bg-indigo-600/20 text-indigo-300 hover:bg-indigo-600 hover:text-white rounded-lg text-xs font-semibold transition flex items-center gap-1 active:scale-95">
+              <span>+ Asignar Cliente</span>
             </button>
-          ` : ''}
-        </div>
-      `;
+          </div>
+        `;
+      }
     } else {
       perfilesHtml = `
         <div class="space-y-2">
@@ -2093,7 +2158,7 @@ function openWhatsAppModal(accId, perfilIdentifier) {
     }
   }
   
-  let fechaCorteCliente = acc.fechaCorte || 'Sin fecha';
+  let fechaCorteCliente = (acc.perfiles?.[0]?.fechaCorte) || acc.fechaCorte || 'Sin fecha';
   if (perfilIdentifier !== 'dueno') {
     const p = (acc.perfiles || []).find(x => x.num === perfilIdentifier);
     if (p && p.fechaCorte) fechaCorteCliente = p.fechaCorte;
@@ -2186,7 +2251,7 @@ function openRenewModal(accId) {
   // Obtener precio y costo configurados exactamente en el tarifario
   const pricing = getCatalogPriceAndInvestment(acc.plataforma, 30, acc);
   
-  document.getElementById('renew-acc-id').textContent = `${acc.plataforma} (${acc.id})`;
+  document.getElementById('renew-acc-id').textContent = `${acc.plataforma} (${acc.id}) - Renovación con Proveedor`;
   document.getElementById('renew-current-corte').textContent = formatDisplayDate(acc.fechaCorte);
   document.getElementById('renew-days').value = '30';
   const formattedNewCorte = formatDisplayDate(newCorte);
@@ -2195,9 +2260,9 @@ function openRenewModal(accId) {
     renewInput.value = formattedNewCorte;
     attachDatePicker(renewInput);
   }
-  document.getElementById('renew-sale-price').value = pricing.price.toFixed(2);
+  document.getElementById('renew-sale-price').value = '0.00';
   document.getElementById('renew-investment').value = pricing.inv.toFixed(2);
-  document.getElementById('renew-log-sale').checked = true;
+  document.getElementById('renew-log-sale').checked = false;
   
   updateRenewProfitPreview();
   openModal('renew-modal');
@@ -2207,7 +2272,15 @@ function recalculateRenewDate() {
   if (!state.selectedAccount) return;
   const acc = state.selectedAccount;
   const days = parseInt(document.getElementById('renew-days').value, 10) || 30;
-  const currCorte = parseDMY(acc.fechaCorte) || new Date();
+  
+  let currCorte = new Date();
+  if (state.selectedProfileNum) {
+    const p = (acc.perfiles || []).find(x => x.num === state.selectedProfileNum);
+    currCorte = parseDMY(p?.fechaCorte || acc.fechaCorte) || new Date();
+  } else {
+    currCorte = parseDMY(acc.fechaCorte) || new Date();
+  }
+  
   const today = new Date();
   today.setHours(0,0,0,0);
   
@@ -2222,8 +2295,13 @@ function recalculateRenewDate() {
   
   // Actualizar precio y costo de inversión guardados del tarifario para la duración
   const pricing = getCatalogPriceAndInvestment(acc.plataforma, days, acc);
-  document.getElementById('renew-sale-price').value = pricing.price.toFixed(2);
-  document.getElementById('renew-investment').value = pricing.inv.toFixed(2);
+  if (state.selectedProfileNum) {
+    document.getElementById('renew-sale-price').value = pricing.price.toFixed(2);
+    document.getElementById('renew-investment').value = '0.00';
+  } else {
+    document.getElementById('renew-sale-price').value = '0.00';
+    document.getElementById('renew-investment').value = pricing.inv.toFixed(2);
+  }
   updateRenewProfitPreview();
 }
 
@@ -2606,19 +2684,28 @@ function confirmAssignProfile() {
 }
 
 function freeProfile(accId, perfilNum) {
-  if (!confirm(`¿Estás seguro de liberar el Perfil #${perfilNum} de esta cuenta?`))
-    return;
   const acc = findAccountByIdOrUid(accId);
   if (!acc) return;
+  
+  const isPersonalOrFull = acc.tipo === 'CUENTA' || (acc.plataforma && acc.plataforma.includes('Personal'));
+  const confirmMsg = isPersonalOrFull 
+    ? `¿Estás seguro de liberar este cliente de la cuenta?`
+    : `¿Estás seguro de liberar el Perfil #${perfilNum} de esta cuenta?`;
+  if (!confirm(confirmMsg)) return;
   
   const p = (acc.perfiles || []).find(x => x.num === perfilNum);
   if (p) {
     p.cliente = '';
     p.telefono = '';
     p.raw = '';
+    p.fechaCorte = '';
+    p.fechaEntrega = '';
+  }
+  if (isPersonalOrFull) {
+    acc.dueno = '';
   }
   saveAccounts();
-  showToast(`Perfil #${perfilNum} liberado y disponible`, 'info');
+  showToast(isPersonalOrFull ? 'Cliente liberado y cuenta disponible' : `Perfil #${perfilNum} liberado y disponible`, 'info');
   renderAll();
 }
 
